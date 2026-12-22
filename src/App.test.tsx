@@ -180,4 +180,39 @@ describe('App popup UI', () => {
       ).toBeTruthy()
     })
   })
+
+  it('supports Raw JSON toggle, metadata search empty state, and Dynamic kind filters + Clear', async () => {
+    mockHasOriginPermission.mockResolvedValueOnce(true)
+    render(<App />)
+
+    await waitFor(() => {
+      expect(screen.getByText('Sample Video & Data Page')).toBeTruthy()
+    })
+
+    // Raw JSON toggle
+    fireEvent.click(screen.getByRole('button', { name: /JSON & Data/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^Raw$/i }))
+    expect(screen.getByText(/"Hello Next"/)).toBeTruthy()
+
+    // Metadata search empty state
+    fireEvent.click(screen.getByRole('button', { name: /^Metadata/i }))
+    const searchInput = screen.getByPlaceholderText('Search...')
+    fireEvent.change(searchInput, { target: { value: 'nonexistent-xyz' } })
+    expect(screen.getByText('No matching metadata tags')).toBeTruthy()
+    fireEvent.change(searchInput, { target: { value: '' } })
+
+    // Dynamic tab filters & Clear
+    fireEvent.click(screen.getByRole('button', { name: /^Dynamic/i }))
+    expect(screen.getByText('https://cdn.example.com/chunk.mp4')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^image$/i }))
+    expect(
+      screen.getByText('No dynamic media requests captured'),
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^all$/i }))
+    const clearButtons = screen.getAllByRole('button', { name: /^Clear$/i })
+    fireEvent.click(clearButtons[1])
+    await waitFor(() => {
+      expect(mockClearDynamicMedia).toHaveBeenCalledWith(1)
+    })
+  })
 })

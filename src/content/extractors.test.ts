@@ -102,4 +102,28 @@ describe('inspectDocument', () => {
     expect(result.videosAndStreams).toHaveLength(0)
     expect(result.images).toHaveLength(0)
   })
+
+  it('extracts <picture><source> srcset and strict inline global state assignments', () => {
+    document.head.innerHTML = `
+      <title>Picture & Inline State</title>
+      <script>window.__APOLLO_STATE__ = {"ROOT_QUERY":{"__typename":"Query","video":"https://cdn.example.com/apollo.mp4"}};</script>
+    `
+    document.body.innerHTML = `
+      <picture>
+        <source srcset="/pic-600.avif 600w, /pic-1400.avif 1400w" type="image/avif" />
+        <img src="/pic-fallback.jpg" alt="Hero Picture" />
+      </picture>
+    `
+
+    const result = inspectDocument(document, 'https://media.example.com/post')
+
+    expect(result.embeddedJson).toHaveLength(1)
+    expect(result.embeddedJson[0].label).toBe('window.__APOLLO_STATE__')
+    expect(result.videosAndStreams.map((v) => v.url)).toContain(
+      'https://cdn.example.com/apollo.mp4',
+    )
+    expect(result.images.map((i) => i.url)).toContain(
+      'https://media.example.com/pic-1400.avif',
+    )
+  })
 })
