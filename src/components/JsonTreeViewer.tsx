@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   ChevronDown,
   ChevronRight,
@@ -18,13 +18,24 @@ interface JsonNodeProps {
   searchQuery: string
 }
 
+const serializedSearchCache = new WeakMap<object, string>()
+
 function matchesSearch(value: unknown, query: string): boolean {
   if (!query) return true
-  try {
-    return JSON.stringify(value).toLowerCase().includes(query.toLowerCase())
-  } catch {
-    return false
+  const lowerQuery = query.toLowerCase()
+  if (value !== null && typeof value === 'object') {
+    let serialized = serializedSearchCache.get(value)
+    if (serialized === undefined) {
+      try {
+        serialized = JSON.stringify(value).toLowerCase()
+      } catch {
+        serialized = ''
+      }
+      serializedSearchCache.set(value, serialized)
+    }
+    return serialized.includes(lowerQuery)
   }
+  return String(value).toLowerCase().includes(lowerQuery)
 }
 
 function JsonNode({ name, value, depth, searchQuery }: JsonNodeProps) {
@@ -87,8 +98,9 @@ function JsonNode({ name, value, depth, searchQuery }: JsonNodeProps) {
     <div className="font-mono text-[11px] leading-relaxed">
       <button
         type="button"
+        aria-expanded={expanded}
         onClick={() => setExpanded((prev) => !prev)}
-        className="flex items-center gap-1 py-0.5 text-left hover:bg-slate-100 rounded px-1 -mx-1 w-full"
+        className="flex items-center gap-1 py-0.5 text-left hover:bg-slate-100 rounded px-1 -mx-1 w-full focus-visible:outline-2 focus-visible:outline-blue-600"
       >
         {expanded ? (
           <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
@@ -154,10 +166,19 @@ export function JsonTreeViewer({
     allEntries[0]?.id ?? '',
   )
   const [treeFilter, setTreeFilter] = useState('')
+  const [debouncedFilter, setDebouncedFilter] = useState('')
   const [viewMode, setViewMode] = useState<'tree' | 'raw'>('tree')
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedFilter(treeFilter)
+    }, 150)
+    return () => clearTimeout(timer)
+  }, [treeFilter])
 
   const activeEntry =
     allEntries.find((e) => e.id === selectedId) ?? allEntries[0] ?? null
+  const effectiveSelectedId = activeEntry?.id ?? ''
 
   if (allEntries.length === 0) {
     return (
@@ -190,7 +211,7 @@ export function JsonTreeViewer({
       {/* Left sidebar: Payload list */}
       <div className="w-56 shrink-0 border-r border-slate-200 overflow-y-auto p-2 space-y-1 bg-slate-50">
         {allEntries.map((entry) => {
-          const isActive = entry.id === activeEntry?.id
+          const isActive = entry.id === effectiveSelectedId
           const badgeColor =
             entry.source === 'next-data'
               ? 'bg-blue-50 text-blue-700 border-blue-200'
@@ -241,6 +262,7 @@ export function JsonTreeViewer({
                 type="text"
                 value={treeFilter}
                 onChange={(e) => setTreeFilter(e.target.value)}
+                aria-label="Filter JSON keys or values"
                 placeholder="Filter keys or values..."
                 className="w-full bg-white border border-slate-300 rounded-md pl-8 pr-2.5 py-1 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
               />
@@ -304,7 +326,7 @@ export function JsonTreeViewer({
               <JsonNode
                 value={activeEntry.data}
                 depth={0}
-                searchQuery={treeFilter}
+                searchQuery={debouncedFilter}
               />
             ) : (
               <pre className="font-mono text-[11px] leading-relaxed text-slate-800 whitespace-pre-wrap break-all">

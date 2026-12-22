@@ -121,3 +121,12 @@ export function buildYtDlpCommand(url: string, referer?: string): string {
   }
   return `yt-dlp "${safeUrl}"`
 }
+
+export function isSafeExternalUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}

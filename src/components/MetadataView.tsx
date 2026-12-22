@@ -1,5 +1,7 @@
-import { Copy, ExternalLink, Tags } from 'lucide-react'
+import { useState } from 'react'
+import { Copy, ExternalLink, ImageOff, Tags } from 'lucide-react'
 import type { MetaTagEntry } from '../types/inspector'
+import { isSafeExternalUrl } from '../utils/url'
 
 interface MetadataViewProps {
   openGraph: MetaTagEntry[]
@@ -71,13 +73,14 @@ function MetaSection({
                 {item.value}
               </span>
               <div className="flex items-center gap-1 shrink-0">
-                {isUrl && (
+                {isUrl && isSafeExternalUrl(item.value) && (
                   <a
                     href={item.value}
                     target="_blank"
                     rel="noreferrer"
-                    className="p-1 text-slate-500 hover:text-blue-600 rounded hover:bg-slate-100"
+                    className="p-1 text-slate-500 hover:text-blue-600 rounded hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600"
                     title="Open URL"
+                    aria-label={`Open URL for ${item.key}`}
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
@@ -85,8 +88,9 @@ function MetaSection({
                 <button
                   type="button"
                   onClick={() => onCopy(item.value, item.key)}
-                  className="p-1 text-slate-500 hover:text-blue-600 rounded hover:bg-slate-100"
+                  className="p-1 text-slate-500 hover:text-blue-600 rounded hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600"
                   title="Copy value"
+                  aria-label={`Copy ${item.key}`}
                 >
                   <Copy className="w-3.5 h-3.5" />
                 </button>
@@ -125,6 +129,7 @@ export function MetadataView({
   const ogImg =
     openGraph.find((m) => m.key === 'og:image:secure_url')?.value ||
     openGraph.find((m) => m.key === 'og:image')?.value
+  const [failedOgImg, setFailedOgImg] = useState<string | null>(null)
 
   if (
     ogFiltered.length === 0 &&
@@ -151,11 +156,19 @@ export function MetadataView({
       {!q && (ogTitle || ogImg) && (
         <div className="rounded-xl border border-slate-200 bg-white overflow-hidden flex gap-3 p-3 shadow-2xs">
           {ogImg && (
-            <img
-              src={ogImg}
-              alt="Open Graph preview"
-              className="w-28 h-20 object-cover rounded-lg bg-slate-100 border border-slate-200 shrink-0"
-            />
+            failedOgImg === ogImg ? (
+              <div className="w-28 h-20 rounded-lg bg-slate-100 border border-slate-200 shrink-0 flex flex-col items-center justify-center text-slate-400">
+                <ImageOff className="w-4 h-4" />
+                <span className="text-[9px] text-slate-500 mt-0.5">Unavailable</span>
+              </div>
+            ) : (
+              <img
+                src={ogImg}
+                alt="Open Graph preview"
+                onError={() => setFailedOgImg(ogImg)}
+                className="w-28 h-20 object-cover rounded-lg bg-slate-100 border border-slate-200 shrink-0"
+              />
+            )
           )}
           <div className="min-w-0 flex-1">
             <div className="text-[10px] uppercase tracking-wider text-blue-600 font-semibold">

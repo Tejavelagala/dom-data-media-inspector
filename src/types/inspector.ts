@@ -80,7 +80,7 @@ export type TabKey =
   | 'network'
 
 export interface BackgroundMessage {
-  type: 'GET_DYNAMIC_MEDIA' | 'CLEAR_DYNAMIC_MEDIA'
+  type: 'GET_DYNAMIC_MEDIA' | 'CLEAR_DYNAMIC_MEDIA' | 'CLEAR_TAB_SESSION'
   tabId: number
 }
 

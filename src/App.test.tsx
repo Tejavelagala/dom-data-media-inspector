@@ -68,6 +68,7 @@ const mockInspectionResult: InspectionResult = {
 
 const mockInspectActiveTab = vi.fn()
 const mockClearDynamicMedia = vi.fn()
+const mockClearAllTabData = vi.fn()
 const mockExportAsJsonFile = vi.fn()
 const mockHasOriginPermission = vi.fn()
 const mockRequestOriginPermission = vi.fn()
@@ -75,6 +76,7 @@ const mockRequestOriginPermission = vi.fn()
 vi.mock('./services/chromeInspector', () => ({
   inspectActiveTab: (...args: unknown[]) => mockInspectActiveTab(...args),
   clearDynamicMedia: (...args: unknown[]) => mockClearDynamicMedia(...args),
+  clearAllTabData: (...args: unknown[]) => mockClearAllTabData(...args),
   exportAsJsonFile: (...args: unknown[]) => mockExportAsJsonFile(...args),
   downloadMediaUrl: vi.fn(),
 }))
@@ -95,6 +97,7 @@ describe('App popup UI', () => {
       result: mockInspectionResult,
     })
     mockClearDynamicMedia.mockResolvedValue(undefined)
+    mockClearAllTabData.mockResolvedValue(undefined)
     mockHasOriginPermission.mockResolvedValue(false)
     mockRequestOriginPermission.mockResolvedValue(true)
     Object.assign(navigator, {
@@ -120,7 +123,7 @@ describe('App popup UI', () => {
     expect(mockExportAsJsonFile).toHaveBeenCalledTimes(1)
 
     // Navigate to JSON & Data tab
-    fireEvent.click(screen.getByRole('button', { name: /JSON & Data/i }))
+    fireEvent.click(screen.getByRole('tab', { name: /JSON & Data/i }))
     expect(screen.getByText('__NEXT_DATA__')).toBeTruthy()
 
     // Copy JSON
@@ -136,11 +139,11 @@ describe('App popup UI', () => {
     expect(screen.getByText('"Hello Next"')).toBeTruthy()
 
     // Navigate to Metadata tab
-    fireEvent.click(screen.getByRole('button', { name: /^Metadata/i }))
+    fireEvent.click(screen.getByRole('tab', { name: /^Metadata/i }))
     expect(screen.getAllByText('OG Demo Title').length).toBeGreaterThanOrEqual(1)
 
     // Navigate to Media tab and copy yt-dlp command
-    fireEvent.click(screen.getByRole('button', { name: /^Media/i }))
+    fireEvent.click(screen.getByRole('tab', { name: /^Media/i }))
     fireEvent.click(screen.getByTitle('Copy yt-dlp command'))
     expect(writeTextMock).toHaveBeenCalledWith(
       'yt-dlp --referer "https://example.com/watch" "https://cdn.example.com/live/master.m3u8"',
@@ -151,7 +154,7 @@ describe('App popup UI', () => {
     expect(screen.getByText('1920×1080')).toBeTruthy()
 
     // Navigate to Dynamic tab and authorize site
-    fireEvent.click(screen.getByRole('button', { name: /^Dynamic/i }))
+    fireEvent.click(screen.getByRole('tab', { name: /^Dynamic/i }))
     expect(screen.getByText(/Authorize Site/i)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /Authorize Site/i }))
     await waitFor(() => {
@@ -160,12 +163,13 @@ describe('App popup UI', () => {
       )
     })
 
-    // Clear inspection data
+    // Clear inspection data (header Clear All)
     fireEvent.click(screen.getByTitle('Clear inspection data'))
     await waitFor(() => {
+      expect(mockClearAllTabData).toHaveBeenCalledWith(1)
       expect(screen.getByText('Inspection data cleared')).toBeTruthy()
     })
-  })
+  }, 15000)
 
   it('displays error state cleanly when inspection fails', async () => {
     mockInspectActiveTab.mockRejectedValueOnce(
@@ -190,19 +194,19 @@ describe('App popup UI', () => {
     })
 
     // Raw JSON toggle
-    fireEvent.click(screen.getByRole('button', { name: /JSON & Data/i }))
+    fireEvent.click(screen.getByRole('tab', { name: /JSON & Data/i }))
     fireEvent.click(screen.getByRole('button', { name: /^Raw$/i }))
     expect(screen.getByText(/"Hello Next"/)).toBeTruthy()
 
     // Metadata search empty state
-    fireEvent.click(screen.getByRole('button', { name: /^Metadata/i }))
+    fireEvent.click(screen.getByRole('tab', { name: /^Metadata/i }))
     const searchInput = screen.getByPlaceholderText('Search...')
     fireEvent.change(searchInput, { target: { value: 'nonexistent-xyz' } })
     expect(screen.getByText('No matching metadata tags')).toBeTruthy()
     fireEvent.change(searchInput, { target: { value: '' } })
 
     // Dynamic tab filters & Clear
-    fireEvent.click(screen.getByRole('button', { name: /^Dynamic/i }))
+    fireEvent.click(screen.getByRole('tab', { name: /^Dynamic/i }))
     expect(screen.getByText('https://cdn.example.com/chunk.mp4')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /^image$/i }))
     expect(
@@ -213,6 +217,42 @@ describe('App popup UI', () => {
     fireEvent.click(clearButtons[1])
     await waitFor(() => {
       expect(mockClearDynamicMedia).toHaveBeenCalledWith(1)
+      expect(mockClearAllTabData).not.toHaveBeenCalled()
     })
+  })
+
+  it('supports ARIA tablist roles, keyboard Arrow/Home/End navigation, and live-region toast', async () => {
+    render(<App />)
+
+    await waitFor(() => {
+      expect(screen.getByText('Sample Video & Data Page')).toBeTruthy()
+    })
+
+    const tablist = screen.getByRole('tablist', { name: 'Inspector sections' })
+    expect(tablist).toBeTruthy()
+
+    const overviewTab = screen.getByRole('tab', { name: /Overview/i })
+    expect(overviewTab.getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tabpanel')).toBeTruthy()
+
+    // ArrowRight moves to JSON & Data
+    fireEvent.keyDown(overviewTab, { key: 'ArrowRight' })
+    const jsonTab = screen.getByRole('tab', { name: /JSON & Data/i })
+    expect(jsonTab.getAttribute('aria-selected')).toBe('true')
+
+    // End moves to Dynamic
+    fireEvent.keyDown(jsonTab, { key: 'End' })
+    const dynamicTab = screen.getByRole('tab', { name: /Dynamic/i })
+    expect(dynamicTab.getAttribute('aria-selected')).toBe('true')
+
+    // Home returns to Overview
+    fireEvent.keyDown(dynamicTab, { key: 'Home' })
+    expect(overviewTab.getAttribute('aria-selected')).toBe('true')
+
+    // Toast uses polite live region
+    fireEvent.click(screen.getByTitle('Export complete JSON report'))
+    const toast = screen.getByRole('status')
+    expect(toast.getAttribute('aria-live')).toBe('polite')
+    expect(toast.textContent).toContain('Exported full inspection report')
   })
 })

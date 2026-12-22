@@ -1,8 +1,12 @@
 # DOM Data & Media Inspector
 
-A production-ready **Manifest V3 Chrome Extension** for inspecting webpages and extracting embedded structured JSON, Next.js `__NEXT_DATA__`, JSON-LD schemas, Open Graph / Twitter metadata, video & streaming URLs (`.mp4`, `.webm`, `.m3u8`, `.mpd`), high-resolution images, and dynamically requested media resources.
+A production-ready **Manifest V3 Chrome Extension** for inspecting webpages and extracting embedded structured JSON, Next.js `__NEXT_DATA__`, JSON-LD schemas, Open Graph / Twitter metadata, video & streaming URLs (`.mp4`, `.webm`, `.mov`, `.m4v`, `.m3u8`, `.mpd`), high-resolution images, and dynamically requested media resources.
 
-Built with a clean **light-theme** React popup interface, per-tab `chrome.storage.session` persistence, and privacy-respecting `optional_host_permissions`.
+---
+
+## Problem Being Solved
+
+Modern web applications embed rich structured payloads (`__NEXT_DATA__`, JSON-LD, inline state), social metadata, and adaptive media streams (`.m3u8`, `.mpd`) across DOM nodes, `<script>` tags, and dynamic network requests. Inspecting and exporting these assets manually requires switching across DevTools Elements, Network, and Console panels. **DOM Data & Media Inspector** consolidates these into a single, accessible, light-theme popup with per-tab session isolation and zero external telemetry.
 
 ---
 
@@ -10,18 +14,19 @@ Built with a clean **light-theme** React popup interface, per-tab `chrome.storag
 
 - **Structured JSON & Framework Payloads**
   - Extracts Next.js `__NEXT_DATA__`, JSON-LD (`application/ld+json` with `@type` and `@graph` resolution), `<script type="application/json">`, Nuxt `__NUXT_DATA__`, and strict-JSON inline global state assignments (`__INITIAL_STATE__`, `__APOLLO_STATE__`, etc.).
-  - Interactive collapsible JSON tree viewer with key/value filtering, raw JSON toggle, one-click clipboard copy, and `.json` file export.
+  - Interactive collapsible JSON tree viewer with debounced key/value search, raw JSON toggle, selection preservation across refreshes, one-click copy, and `.json` file export.
 - **Social & SEO Metadata**
   - Groups Open Graph (`og:*`), Twitter Card (`twitter:*`), and standard SEO tags (`canonical`, `description`, `robots`, etc.).
-  - Renders a live **Social Share Preview** card when Open Graph title or image tags are present.
+  - Renders a live **Social Share Preview** card with graceful fallback for unavailable preview images.
 - **Videos, Streams & High-Resolution Images**
   - Detects `<video>`, `<source>`, streaming manifests (`.m3u8`, `.mpd`), and media URLs embedded in metadata or structured JSON.
   - Extracts `<img>`, `<picture><source>`, `srcset` highest-resolution candidates, and inline CSS background images, tagging high-resolution (`HD`) assets.
+  - Displays broken-image fallback placeholders (`Preview unavailable`) and accurate truncation counts (`Showing 90 of N images`).
   - Generates ready-to-run `yt-dlp` commands (including `--referer`) for video and streaming URLs.
-- **Dynamic Network Media Capture**
+- **Dynamic Network Media Capture & Lifecycle**
   - Automatically reads `PerformanceResourceTiming` entries from the active page.
   - Supports passive, read-only `chrome.webRequest.onCompleted` monitoring **only** on sites explicitly authorized by the user via `optional_host_permissions`.
-  - Stores per-tab captures in `chrome.storage.session` with URL deduplication and automatic cleanup on tab close or navigation.
+  - Tracks meaningful per-tab routes (`chrome.storage.session`) across full-page and SPA `pushState` / `replaceState` navigations while ignoring tracking parameters (`utm_*`, `gclid`, `fbclid`) and `#hash` fragments.
 
 ---
 
@@ -30,43 +35,47 @@ Built with a clean **light-theme** React popup interface, per-tab `chrome.storag
 - **UI**: React (`19.3.1`), Tailwind CSS (`4.3.5`), `lucide-react`
 - **Language & Build**: TypeScript (`~7.1.2`), Vite (`8.4.5`), `@crxjs/vite-plugin` (`3.0.0`)
 - **Extension Platform**: Chrome Extensions Manifest V3 (`@types/chrome`)
-- **Quality & Testing**: `oxlint`, `vitest`, `jsdom`, `@testing-library/react`
+- **Quality & Testing**: `oxlint`, `vitest`, `jsdom`, `@testing-library/react`, `@playwright/test`
 
 ---
 
-## Architecture Overview
+## Architecture Overview & Project Structure
 
 ```text
-manifest.json                     # MV3 manifest (activeTab, scripting, storage, webRequest, downloads, optional_host_permissions)
+manifest.json                     # MV3 manifest (activeTab, scripting, storage, webRequest, webNavigation, downloads, optional_host_permissions)
+vitest.config.ts                  # Vitest config (excludes e2e/ and dist/)
+playwright.config.ts              # Playwright E2E config (real Chromium MV3 tests in e2e/)
+.github/workflows/ci.yml          # GitHub Actions CI (lint, unit tests, production build)
+docs/
+  SCREENSHOT_GUIDE.md             # Manual & automated capture guide
+  screenshots/                    # Genuine popup screenshots captured from dist/
+e2e/
+  extension.spec.ts               # Real-browser Playwright MV3 extension suite
 src/
-  App.tsx                         # Light-theme popup shell (Overview, JSON & Data, Metadata, Media, Dynamic)
+  App.tsx                         # Light-theme popup shell + ARIA tablist/keyboard navigation
   components/
-    JsonTreeViewer.tsx            # Collapsible JSON tree, raw view, search filter, copy & export
+    JsonTreeViewer.tsx            # Collapsible JSON tree, cached search, raw view, export
     MetadataView.tsx              # Open Graph, Twitter Card & SEO tables + social preview card
-    MediaGallery.tsx              # Videos/streams (with yt-dlp command copy) & HD image gallery
+    MediaGallery.tsx              # Videos/streams (with yt-dlp copy) & HD image gallery + fallbacks
     NetworkMediaView.tsx          # Dynamic media list + per-origin authorization prompt
   content/
     extractors.ts                 # Pure DOM, JSON, metadata, and media extraction engine
     inspector.ts                  # Content script listener for INSPECT_PAGE
   background/
-    service-worker.ts             # Passive webRequest.onCompleted listener & tab lifecycle cleanup
+    handlers.ts                   # Testable background event & message handlers
+    service-worker.ts             # Passive webRequest, webNavigation, tabs, and runtime listeners
   services/
-    chromeInspector.ts            # Popup-to-tab messaging, executeScript fallback, export/download helpers
-    sessionStorage.ts             # chrome.storage.session per-tab persistence & write queue
-    permissions.ts                # Optional host permission helpers (contains / request)
+    chromeInspector.ts            # Popup-to-tab messaging, retry logic, export/download helpers
+    sessionStorage.ts             # Serialized per-tab chrome.storage.session persistence & route normalization
+    permissions.ts                # Optional host permission helpers
     messageValidation.ts          # Runtime validation for background messages
   utils/
-    url.ts                        # URL normalization, srcset ranking, media classification, yt-dlp builder
+    url.ts                        # URL normalization, safe external URL check, srcset ranking, yt-dlp builder
 ```
-
-### Data Flow
-1. Opening the popup triggers `inspectActiveTab()` in `src/services/chromeInspector.ts`.
-2. The popup queries the content script (`INSPECT_PAGE`), automatically injecting it via `chrome.scripting.executeScript` if the tab was open before the extension loaded.
-3. Extracted DOM data is merged with `chrome.storage.session` captures recorded by the background service worker (`webRequest.onCompleted`) and saved per tab.
 
 ---
 
-## Installation & Development
+## Installation & Development Setup
 
 ### Prerequisites
 - Node.js 22+ and npm
@@ -83,50 +92,71 @@ npm install
 ```bash
 npm run dev        # Start Vite + CRXJS dev server
 npm run lint       # Run oxlint across the codebase
-npm test           # Run Vitest unit and component tests
-npm run build      # Type-check (tsc -b) and build production extension into dist/
 ```
 
-### Loading the Extension in Chrome
-1. Run `npm run build` to generate the `dist/` directory.
-2. Open `chrome://extensions` in Chrome.
-3. Enable **Developer mode** (top-right).
-4. Click **Load unpacked** and select the **`dist/`** folder (not the repository root).
+### Production Build & Loading in Chrome
+```bash
+npm run build      # Type-check (tsc -b) and build production extension into dist/
+```
+1. Open `chrome://extensions` in Chrome.
+2. Enable **Developer mode** (top-right).
+3. Click **Load unpacked** and select the **`dist/`** directory (not the repository root).
+
+---
+
+## Testing
+
+### Unit & Component Tests (Vitest + React Testing Library)
+```bash
+npm test           # Runs Vitest unit & component suites (excludes e2e/)
+```
+
+### Real-Browser E2E Tests (Playwright + Chromium MV3)
+```bash
+npm run build      # Ensure dist/ is up to date
+npm run test:e2e   # Launches real Chromium with dist/ loaded and tests all 5 tabs & navigation
+```
 
 ---
 
 ## Screenshots & Demo
 
-> **Note:** Capture screenshots from the live Chrome extension UI using [docs/SCREENSHOT_GUIDE.md](docs/SCREENSHOT_GUIDE.md) and save them under `docs/screenshots/`.
+Captured from the live built extension (`dist/`):
 
-| View | Planned File | Description |
-| --- | --- | --- |
-| Overview | `docs/screenshots/overview.png` | Summary cards for JSON, Metadata, Videos/Streams, Images, and Dynamic Media |
-| JSON & Data | `docs/screenshots/json-data.png` | Collapsible `__NEXT_DATA__` / JSON-LD tree viewer with search and export |
-| Metadata | `docs/screenshots/metadata.png` | Social Share Preview card and grouped Open Graph / Twitter / SEO tables |
-| Media | `docs/screenshots/media-gallery.png` | Videos/streams with `yt-dlp` command copy and high-resolution image grid |
-| Dynamic | `docs/screenshots/dynamic-network.png` | Live `webRequest` + `PerformanceResourceTiming` captures and site authorization |
-| Demo | `docs/screenshots/demo.gif` | Short walkthrough of inspecting a page, copying `yt-dlp`, and exporting JSON |
+| Overview | JSON & Data |
+| --- | --- |
+| ![Overview Tab](docs/screenshots/overview.png) | ![JSON & Data Tab](docs/screenshots/json-data.png) |
+
+| Metadata | Media Gallery |
+| --- | --- |
+| ![Metadata Tab](docs/screenshots/metadata.png) | ![Media Tab](docs/screenshots/media.png) |
+
+| Dynamic Network |
+| --- |
+| ![Dynamic Tab](docs/screenshots/dynamic.png) |
+
+> **Demo GIF / Video:** Follow the 25-second capture storyboard in [docs/SCREENSHOT_GUIDE.md](docs/SCREENSHOT_GUIDE.md) to record `docs/screenshots/demo.gif` from a live Chrome session.
 
 ---
 
-## Permissions & Privacy
+## Permissions, Privacy & Security
 
 | Permission | Purpose |
 | --- | --- |
 | `activeTab` & `scripting` | Inspect the active tab's DOM on demand when the user opens the popup |
-| `storage` | Persist per-tab inspection results and captured media in `chrome.storage.session` |
+| `storage` | Persist per-tab dynamic media and route state in `chrome.storage.session` |
 | `webRequest` + `optional_host_permissions` (`http://*/*`, `https://*/*`) | Passive, read-only observation of completed media requests **only** on sites explicitly authorized by the user; no request interception or modification |
+| `webNavigation` | Detect top-level SPA route changes (`history.pushState` / `replaceState`) to clear stale per-tab dynamic media automatically |
 | `downloads` | Trigger one-click downloads for extracted media files |
 
-- **Local-only processing**: All DOM parsing, JSON formatting, and storage happen locally in the browser. No analytics, telemetry, or external API calls are performed.
-- **Ephemeral storage**: `chrome.storage.session` data is cleared automatically when a tab closes, navigates to a new URL, or the browser session ends.
+- **Local-only processing**: All DOM parsing, JSON formatting, and storage happen locally in the browser with zero external telemetry.
+- **URL & message hardening**: External links are restricted to `http:` and `https:` (`isSafeExternalUrl`), `javascript:`/`blob:`/`data:image/svg+xml` are never opened as top-level links, and background runtime messages validate both schema and `sender.id`.
 
 ---
 
-## Limitations & Troubleshooting
+## Known Limitations & Troubleshooting
 
-- **Icon loading error (`Could not load icon 'icons/icon16.png'`)**: This happens if you load the repository root instead of `dist/` in `chrome://extensions`. Always run `npm run build` and load the `dist/` folder.
-- **Restricted pages**: `chrome://`, `edge://`, `chrome-extension://`, and Chrome Web Store pages cannot be inspected due to browser security restrictions.
-- **Protected media**: DRM-encrypted streams (Widevine/FairPlay) or cookie-gated URLs cannot be downloaded directly without valid session credentials.
-- **Inline state parsing**: Only strict JSON assignments in inline `<script>` tags are parsed; non-JSON JavaScript object literals are safely skipped.
+- **Icon loading error (`Could not load icon 'icons/icon16.png'`)**: Occurs if the repository root is loaded in `chrome://extensions` instead of `dist/`. Always run `npm run build` and load `dist/`.
+- **Restricted pages**: `chrome://`, `edge://`, `chrome-extension://`, and Chrome Web Store pages cannot be inspected due to browser security boundaries.
+- **Protected media**: DRM-encrypted streams (Widevine/FairPlay) or cookie-gated URLs require valid browser session credentials when downloaded externally.
+- **Demo GIF**: Automated headless Chromium captures static screenshots cleanly; recording `docs/screenshots/demo.gif` requires manual screen capture.

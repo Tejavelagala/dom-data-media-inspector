@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Activity,
   AlertCircle,
@@ -20,6 +20,7 @@ import { MediaGallery } from './components/MediaGallery'
 import { MetadataView } from './components/MetadataView'
 import { NetworkMediaView } from './components/NetworkMediaView'
 import {
+  clearAllTabData,
   clearDynamicMedia,
   exportAsJsonFile,
   inspectActiveTab,
@@ -39,11 +40,17 @@ export function App() {
   const [hasNetworkPermission, setHasNetworkPermission] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [toast, setToast] = useState<string | null>(null)
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
 
   const showToast = useCallback((message: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current)
+    }
     setToast(message)
-    setTimeout(() => {
-      setToast((prev) => (prev === message ? null : prev))
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null)
+      toastTimerRef.current = null
     }, 2000)
   }, [])
 
@@ -114,18 +121,30 @@ export function App() {
 
   const handleClearNetwork = useCallback(async () => {
     if (tabId === null) return
-    await clearDynamicMedia(tabId)
-    setData((prev) => (prev ? { ...prev, dynamicMedia: [] } : prev))
-    showToast('Cleared captured network media')
+    try {
+      await clearDynamicMedia(tabId)
+      setData((prev) => (prev ? { ...prev, dynamicMedia: [] } : prev))
+      showToast('Cleared captured network media')
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to clear network media',
+      )
+    }
   }, [tabId, showToast])
 
   const handleClearAllData = useCallback(async () => {
-    if (tabId !== null) {
-      await clearDynamicMedia(tabId)
+    try {
+      if (tabId !== null) {
+        await clearAllTabData(tabId)
+      }
+      setData(null)
+      setSearchQuery('')
+      showToast('Cleared inspection data')
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to clear inspection data',
+      )
     }
-    setData(null)
-    setSearchQuery('')
-    showToast('Cleared inspection data')
   }, [tabId, showToast])
 
   const jsonCount = data
@@ -253,15 +272,43 @@ export function App() {
 
       {/* Navigation Tabs & Search */}
       <div className="px-4 py-2 border-b border-slate-200 bg-white flex items-center justify-between gap-3 shrink-0">
-        <nav className="flex items-center gap-1">
-          {tabs.map((tab) => {
+        <nav
+          className="flex items-center gap-1"
+          role="tablist"
+          aria-label="Inspector sections"
+        >
+          {tabs.map((tab, index) => {
             const isActive = activeTab === tab.key
+            const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+              let nextIdx: number | null = null
+              if (e.key === 'ArrowRight') nextIdx = (index + 1) % tabs.length
+              else if (e.key === 'ArrowLeft')
+                nextIdx = (index - 1 + tabs.length) % tabs.length
+              else if (e.key === 'Home') nextIdx = 0
+              else if (e.key === 'End') nextIdx = tabs.length - 1
+              if (nextIdx !== null) {
+                e.preventDefault()
+                const targetTab = tabs[nextIdx]
+                setActiveTab(targetTab.key)
+                tabRefs.current[targetTab.key]?.focus()
+              }
+            }
+
             return (
               <button
                 key={tab.key}
+                ref={(el) => {
+                  tabRefs.current[tab.key] = el
+                }}
+                id={`tab-${tab.key}`}
                 type="button"
+                role="tab"
+                aria-selected={isActive}
+                aria-controls={`panel-${tab.key}`}
+                tabIndex={isActive ? 0 : -1}
                 onClick={() => setActiveTab(tab.key)}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                onKeyDown={handleKeyDown}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-blue-600 ${
                   isActive
                     ? 'bg-blue-600 text-white'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -292,6 +339,7 @@ export function App() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Search current tab"
               placeholder="Search..."
               className="w-full bg-white border border-slate-300 rounded-md pl-8 pr-2.5 py-1 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
             />
@@ -339,7 +387,12 @@ export function App() {
             </button>
           </div>
         ) : (
-          <>
+          <div
+            role="tabpanel"
+            id={`panel-${activeTab}`}
+            aria-labelledby={`tab-${activeTab}`}
+            className="h-full min-h-0"
+          >
             {activeTab === 'overview' && (
               <div className="p-4 overflow-y-auto h-full space-y-4">
                 <div className="grid grid-cols-3 gap-3">
@@ -500,11 +553,15 @@ export function App() {
                 onCopy={(t, l) => void handleCopy(t, l)}
               />
             )}
-          </>
+          </div>
         )}
 
         {toast && (
-          <div className="fixed bottom-3 right-3 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium shadow-lg">
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-3 right-3 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium shadow-lg"
+          >
             <Check className="w-3.5 h-3.5 text-emerald-400" />
             {toast}
           </div>

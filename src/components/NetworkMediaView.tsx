@@ -10,7 +10,11 @@ import {
 } from 'lucide-react'
 import { downloadMediaUrl } from '../services/chromeInspector'
 import type { MediaItem, MediaKind } from '../types/inspector'
-import { buildYtDlpCommand, formatBytes } from '../utils/url'
+import {
+  buildYtDlpCommand,
+  formatBytes,
+  isSafeExternalUrl,
+} from '../utils/url'
 
 interface NetworkMediaViewProps {
   items: MediaItem[]
@@ -183,15 +187,17 @@ export function NetworkMediaView({
                   >
                     <Copy className="w-3.5 h-3.5" />
                   </button>
-                  <a
-                    href={item.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="p-1.5 text-slate-500 hover:text-blue-600 rounded hover:bg-slate-100"
-                    title="Open URL"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
+                  {isSafeExternalUrl(item.url) && (
+                    <a
+                      href={item.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="p-1.5 text-slate-500 hover:text-blue-600 rounded hover:bg-slate-100"
+                      title="Open URL"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
                   <button
                     type="button"
                     onClick={() => void downloadMediaUrl(item.url)}

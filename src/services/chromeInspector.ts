@@ -3,11 +3,7 @@ import type {
   InspectionResult,
   MediaItem,
 } from '../types/inspector'
-import {
-  clearTabSessionData,
-  getTabMedia,
-  saveTabInspection,
-} from './sessionStorage'
+import { getTabMedia } from './sessionStorage'
 
 export function mergeDynamicMedia(
   networkItems: MediaItem[],
@@ -34,11 +30,23 @@ async function sendInspectMessage(tabId: number): Promise<InspectionResult> {
 }
 
 export async function getActiveTab(): Promise<chrome.tabs.Tab> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-  if (!tab?.id || !tab.url) {
+  let [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+  if (tab?.url?.startsWith('chrome-extension://')) {
+    const activeTabs = await chrome.tabs.query({ active: true })
+    const otherTab = activeTabs.find(
+      (t) =>
+        t.id !== undefined &&
+        t.id !== tab.id &&
+        (!t.url || t.url.startsWith('http://') || t.url.startsWith('https://')),
+    )
+    if (otherTab) {
+      tab = otherTab
+    }
+  }
+  if (!tab?.id) {
     throw new Error('No active browser tab found.')
   }
-  if (!tab.url.startsWith('http://') && !tab.url.startsWith('https://')) {
+  if (tab.url && !tab.url.startsWith('http://') && !tab.url.startsWith('https://')) {
     throw new Error(
       `Cannot inspect restricted page (${new URL(tab.url).protocol}//). Open an HTTP or HTTPS webpage.`,
     )
@@ -89,24 +97,36 @@ export async function inspectActiveTab(): Promise<{
     dynamicMedia: mergeDynamicMedia(networkItems, domResult.dynamicMedia),
   }
 
-  await saveTabInspection(tabId, finalResult)
-
   return {
     tabId,
     result: finalResult,
   }
 }
 
-export async function clearDynamicMedia(tabId: number): Promise<void> {
-  await clearTabSessionData(tabId)
-  try {
-    await chrome.runtime.sendMessage({
-      type: 'CLEAR_DYNAMIC_MEDIA',
-      tabId,
-    })
-  } catch {
-    // Ignore if background service worker is asleep; session storage is already cleared
+async function sendBackgroundClear(
+  type: 'CLEAR_DYNAMIC_MEDIA' | 'CLEAR_TAB_SESSION',
+  tabId: number,
+): Promise<void> {
+  let lastError: unknown
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await chrome.runtime.sendMessage({ type, tabId })
+      return
+    } catch (err) {
+      lastError = err
+    }
   }
+  const reason =
+    lastError instanceof Error ? lastError.message : 'Background worker unavailable'
+  throw new Error(`Failed to clear tab storage (${type}): ${reason}`)
+}
+
+export function clearDynamicMedia(tabId: number): Promise<void> {
+  return sendBackgroundClear('CLEAR_DYNAMIC_MEDIA', tabId)
+}
+
+export function clearAllTabData(tabId: number): Promise<void> {
+  return sendBackgroundClear('CLEAR_TAB_SESSION', tabId)
 }
 
 export async function downloadMediaUrl(

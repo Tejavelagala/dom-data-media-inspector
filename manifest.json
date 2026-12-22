@@ -24,6 +24,7 @@
     "scripting",
     "storage",
     "webRequest",
+    "webNavigation",
     "downloads"
   ],
   "optional_host_permissions": [

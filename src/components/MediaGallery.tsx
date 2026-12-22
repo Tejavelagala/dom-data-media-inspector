@@ -5,12 +5,13 @@ import {
   ExternalLink,
   Film,
   Image as ImageIcon,
+  ImageOff,
   Sparkles,
   Terminal,
 } from 'lucide-react'
 import { downloadMediaUrl } from '../services/chromeInspector'
 import type { MediaItem } from '../types/inspector'
-import { buildYtDlpCommand } from '../utils/url'
+import { buildYtDlpCommand, isSafeExternalUrl } from '../utils/url'
 
 interface MediaGalleryProps {
   videosAndStreams: MediaItem[]
@@ -20,6 +21,8 @@ interface MediaGalleryProps {
   onCopy: (text: string, label: string) => void
 }
 
+const MAX_GALLERY_IMAGES = 90
+
 export function MediaGallery({
   videosAndStreams,
   images,
@@ -28,7 +31,17 @@ export function MediaGallery({
   onCopy,
 }: MediaGalleryProps) {
   const [subFilter, setSubFilter] = useState<'all' | 'videos' | 'highres'>('all')
+  const [failedUrls, setFailedUrls] = useState<Set<string>>(() => new Set())
   const q = searchQuery.toLowerCase().trim()
+
+  const handleImageError = (url: string) => {
+    setFailedUrls((prev) => {
+      if (prev.has(url)) return prev
+      const next = new Set(prev)
+      next.add(url)
+      return next
+    })
+  }
 
   const matchesQuery = (item: MediaItem) =>
     !q ||
@@ -40,6 +53,7 @@ export function MediaGallery({
   const filteredImages = images
     .filter((img) => (subFilter === 'highres' ? Boolean(img.isHighRes) : true))
     .filter(matchesQuery)
+  const displayedImages = filteredImages.slice(0, MAX_GALLERY_IMAGES)
 
   const showVideos = subFilter !== 'highres' && filteredVideos.length > 0
   const showImages = subFilter !== 'videos' && filteredImages.length > 0
@@ -150,25 +164,30 @@ export function MediaGallery({
                     <button
                       type="button"
                       onClick={() => onCopy(vid.url, 'Video URL')}
-                      className="p-1.5 text-slate-500 hover:text-blue-600 rounded hover:bg-slate-100"
+                      className="p-1.5 text-slate-500 hover:text-blue-600 rounded hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600"
                       title="Copy URL"
+                      aria-label={`Copy video URL ${vid.url}`}
                     >
                       <Copy className="w-3.5 h-3.5" />
                     </button>
-                    <a
-                      href={vid.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="p-1.5 text-slate-500 hover:text-blue-600 rounded hover:bg-slate-100"
-                      title="Open in new tab"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
+                    {isSafeExternalUrl(vid.url) && (
+                      <a
+                        href={vid.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="p-1.5 text-slate-500 hover:text-blue-600 rounded hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600"
+                        title="Open in new tab"
+                        aria-label={`Open video URL in new tab`}
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
                     <button
                       type="button"
                       onClick={() => void downloadMediaUrl(vid.url)}
-                      className="p-1.5 text-slate-500 hover:text-blue-600 rounded hover:bg-slate-100"
+                      className="p-1.5 text-slate-500 hover:text-blue-600 rounded hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600"
                       title="Download"
+                      aria-label={`Download video ${vid.url}`}
                     >
                       <Download className="w-3.5 h-3.5" />
                     </button>
@@ -181,23 +200,42 @@ export function MediaGallery({
 
         {showImages && (
           <section className="space-y-2.5">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-              <ImageIcon className="w-3.5 h-3.5 text-emerald-600" />
-              Images ({filteredImages.length})
-            </h3>
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                <ImageIcon className="w-3.5 h-3.5 text-emerald-600" />
+                Images ({filteredImages.length})
+              </h3>
+              {filteredImages.length > MAX_GALLERY_IMAGES && (
+                <span className="text-[11px] font-medium text-slate-600">
+                  Showing {displayedImages.length} of {filteredImages.length} images
+                </span>
+              )}
+            </div>
             <div className="grid grid-cols-3 gap-3">
-              {filteredImages.slice(0, 90).map((img) => (
+              {displayedImages.map((img) => {
+                const isBroken = !img.url || failedUrls.has(img.url)
+                return (
                 <div
                   key={img.id}
                   className="group rounded-lg border border-slate-200 bg-white overflow-hidden flex flex-col hover:border-slate-300 shadow-2xs"
                 >
                   <div className="relative h-28 bg-slate-100 flex items-center justify-center overflow-hidden">
-                    <img
-                      src={img.url}
-                      alt={img.alt || 'Extracted image'}
-                      loading="lazy"
-                      className="max-h-full max-w-full object-contain"
-                    />
+                    {isBroken ? (
+                      <div className="flex flex-col items-center justify-center gap-1 text-slate-400 px-2 text-center">
+                        <ImageOff className="w-5 h-5" />
+                        <span className="text-[10px] font-medium text-slate-500">
+                          Preview unavailable
+                        </span>
+                      </div>
+                    ) : (
+                      <img
+                        src={img.url}
+                        alt={img.alt || 'Extracted image'}
+                        loading="lazy"
+                        onError={() => handleImageError(img.url)}
+                        className="max-h-full max-w-full object-contain"
+                      />
+                    )}
                     {img.isHighRes && (
                       <span className="absolute top-1.5 left-1.5 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-600 text-white">
                         HD
@@ -224,23 +262,26 @@ export function MediaGallery({
                       <button
                         type="button"
                         onClick={() => onCopy(img.url, 'Image URL')}
-                        className="p-1 text-slate-500 hover:text-blue-600 rounded hover:bg-slate-100"
+                        className="p-1 text-slate-500 hover:text-blue-600 rounded hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600"
                         title="Copy URL"
+                        aria-label={`Copy image URL ${img.alt || img.url}`}
                       >
                         <Copy className="w-3 h-3" />
                       </button>
                       <button
                         type="button"
                         onClick={() => void downloadMediaUrl(img.url)}
-                        className="p-1 text-slate-500 hover:text-blue-600 rounded hover:bg-slate-100"
+                        className="p-1 text-slate-500 hover:text-blue-600 rounded hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600"
                         title="Download"
+                        aria-label={`Download image ${img.alt || img.url}`}
                       >
                         <Download className="w-3 h-3" />
                       </button>
                     </div>
                   </div>
                 </div>
-              ))}
+                )
+              })}
             </div>
           </section>
         )}

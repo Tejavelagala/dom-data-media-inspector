@@ -4,6 +4,7 @@ import {
   classifyMediaKind,
   formatBytes,
   inferFormatFromUrl,
+  isSafeExternalUrl,
   parseSrcset,
   resolveUrl,
 } from './url'
@@ -65,5 +66,13 @@ describe('url utilities', () => {
     ).toBe(
       'yt-dlp --referer "https://example.com/watch" "https://cdn.example.com/master.m3u8"',
     )
+  })
+
+  it('validates safe external http/https URLs', () => {
+    expect(isSafeExternalUrl('https://example.com/video.mp4')).toBe(true)
+    expect(isSafeExternalUrl('http://localhost:3000/img.png')).toBe(true)
+    expect(isSafeExternalUrl('blob:https://example.com/123')).toBe(false)
+    expect(isSafeExternalUrl('data:image/svg+xml,<svg></svg>')).toBe(false)
+    expect(isSafeExternalUrl('javascript:alert(1)')).toBe(false)
   })
 })
